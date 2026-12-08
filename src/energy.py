@@ -644,9 +644,14 @@ def loads_to_site_energy(
                     condition_on_peak = False
                     condition_off_peak = True
 
+                start_hr = scen.tes_peak_period_start
+                end_hr = scen.tes_peak_period_end
+                if end_hr < start_hr:  # e.g. 4pm - 2am
+                    hr_condition = (df.index.hour >= start_hr) + (df.index.hour <= end_hr)
+                else:  # e.g. 4pm - 9pm or 4pm - 4pm
+                    hr_condition = (df.index.hour >= start_hr) & (df.index.hour <= end_hr)
                 df[Col.TES_OPERATE_AWHP.value] = np.where(
-                    (df.index.hour >= scen.tes_peak_period_start)
-                    & (df.index.hour <= scen.tes_peak_period_end),
+                    hr_condition,
                     condition_on_peak,
                     condition_off_peak,
                 )
@@ -710,7 +715,7 @@ def loads_to_site_energy(
             df_print["awhp_cap"] = awhp_cap_tes
             df_print["awhp_cap_avail"] = awhp_cap_tes_avail
             print(
-                df_print.loc[df.index.date == (peak_date)]
+                df_print.loc[df.index.date == (peak_date - pd.Timedelta(days=12))]
             )  # .loc[(df.index.date == peak_date)] # .head(n=24) # - pd.Timedelta(days=5)
             # how many hours does hp go over calculated size?
             df_unmet = df_print.loc[
