@@ -375,16 +375,6 @@ def _awhp_reference_capacity(
     return cap_ref
 
 
-# def update_TES_charge(prev, delta, tes_size=TES_size, hp_size=hp_size):
-#     if np.isnan(delta):
-#         # if nan load: carry forward previous tank charge
-#         charge = prev
-#     else:
-#         # each hour: charge = prev. charge + available delta, limited by 0 and max size
-#         charge =  np.clip(prev + delta, 0, tes_size)
-#     return(charge)
-
-
 def update_TES_charge(prev, i, tes_size):
     # i[0] is hourly load, i[1] is minimum charge
     # i[2] is current awhp capacity per control logic, i[3] is actual current awhp capacity
@@ -505,50 +495,36 @@ def loads_to_site_energy(
         # =========================
         # Load shifting with TES (optional)
         # =========================
+
+        # ---- awhp performance data ----
         if scen.awhp:
             awhp_h = library.get_equipment(scen.awhp)
-            # tes_awhp_h_performance_model = scen.awhp_performance_model
-            # awhp_h_performance_model = scen.awhp_performance_model
-            # awhp_h_supply_t = np.array([scen.awhp_h_supply_t])
+            awhp_h_performance_model = scen.awhp_performance_model
+            awhp_h_supply_t = np.array([scen.awhp_h_supply_t])
 
-            # awhp_h_performance = _heating_supply_temp_performance(
-            #     awhp_h, awhp_h_supply_t, temps, awhp_h_performance_model
-            # )
-            # tes_awhp_h_performance = awhp_h_performance
+            awhp_h_performance = _heating_supply_temp_performance(
+                awhp_h, awhp_h_supply_t, temps, awhp_h_performance_model
+            )
 
-            # awhp_cap_h = _per_unit_heating_capacity_W(
-            #     awhp_h, temps, awhp_h_performance, awhp_h_performance_model
-            # )
-            # tes_awhp_cap_h = awhp_cap_h
+            awhp_cap_h = _per_unit_heating_capacity_W(
+                awhp_h, temps, awhp_h_performance, awhp_h_performance_model
+            )
 
             if scen.awhp_use_cooling:
                 awhp_c = library.get_equipment(scen.awhp)
+
                 # we don't have any HPs with >1 CHWST, this can be edited later to match HHWST if needed
                 # this extracts the first value and uses that performance data
                 awhp_c_supply_t = next(iter(awhp_c.performance_cooling.leaving_supply_t.keys()))
                 logger.debug(f"AWHP cooling water supply temperature: {awhp_c_supply_t}°C")
+
                 awhp_c_performance = awhp_c.performance_cooling.leaving_supply_t[awhp_c_supply_t]
                 awhp_cap_c = _per_unit_cooling_capacity_W(awhp_c, temps, awhp_c_performance)
                 print(awhp_c_performance)
 
         tes_loop = scen.tes_loop  # heating, cooling, awhp_driver
         if tes_loop and scen.awhp:
-            # ---- awhp performance data ----
-            # as a simplification, will use fixed HHWST for TES performance
-            tes_awhp_h_performance_model = "interpolate_HHWST_fixed"
-            if scen.awhp_performance_model == "interpolate_HHWST_fixed":
-                # if fixed is provided use that number
-                tes_awhp_h_supply_t = scen.awhp_h_supply_t
-            else:
-                # if reset control then use the default lowest HHWST, most conservative assumption
-                tes_awhp_h_supply_t = next(iter(awhp_h.performance_heating.leaving_supply_t.keys()))
-            tes_awhp_h_performance = _heating_supply_temp_performance(
-                awhp_h, np.array([tes_awhp_h_supply_t]), temps, tes_awhp_h_performance_model
-            )
-            tes_awhp_cap_h = _per_unit_heating_capacity_W(
-                awhp_h, temps, tes_awhp_h_performance, tes_awhp_h_performance_model
-            )
-            print(tes_awhp_h_performance)
+            print(awhp_h_performance)
 
             # ---- sizing ----
             df_loads = load.df.copy()
@@ -557,63 +533,64 @@ def loads_to_site_energy(
             if tes_loop == "heating":
                 tes_sizing_load = Col.HEATING_W.value
                 tes_remaining_load = Col.HHW_REM_W.value
+                tes_awhp_performance = awhp_h_performance
+                tes_awhp_cap = awhp_cap_h
+                oat_constraint = "min"
 
             elif tes_loop == "cooling":
                 tes_sizing_load = Col.COOLING_W.value
                 tes_remaining_load = Col.CHW_REM_W.value
+                tes_awhp_performance = awhp_c_performance
+                tes_awhp_cap = awhp_cap_c
+                oat_constraint = "max"
 
             elif tes_loop == "awhp_driver":
                 pass
                 # first - if awhp is h or c set that directly
                 # second - if larger then do calc
 
+            # correct for conditions where if temp is nan, capacity interpolates to nan
+            tes_awhp_cap = np.where(np.isnan(tes_awhp_cap), 0, tes_awhp_cap)
+
             # find peak load day (day with largest total load)
+            df_loads_oat_constraints = df_loads[
+                (df_loads["t_out_C"].to_numpy() >= tes_awhp_performance.constraints["min_temp_C"])
+                & (df_loads["t_out_C"].to_numpy() <= tes_awhp_performance.constraints["max_temp_C"])
+            ]  # filter out hours where HP doesn't operate
+
             df_peak = (
-                df_loads.groupby("date")
+                df_loads_oat_constraints.groupby("date")
                 .agg(
                     total_Wh=(tes_sizing_load, "sum"),
                     num_hrs=(tes_sizing_load, "size"),
                     min_oat=("t_out_C", "min"),
+                    min_oat_timestamp=("t_out_C", "idxmin"),
                     max_oat=("t_out_C", "max"),
+                    max_oat_timestamp=("t_out_C", "idxmax"),
                 )
                 .sort_values(by="total_Wh", ascending=False)
             )
+            df_peak["min_oat_idx"] = df_loads.index.get_indexer(df_peak["min_oat_timestamp"])
+            df_peak["max_oat_idx"] = df_loads.index.get_indexer(df_peak["max_oat_timestamp"])
+            df_peak = df_peak[
+                df_peak["num_hrs"] == 24
+            ]  # use full day to size - filter out any days with less than 24 hrs
 
-            if tes_loop == "heating":
-                df_peak_oat_constraints = df_peak[
-                    (df_peak["min_oat"] >= tes_awhp_h_performance.constraints["min_temp_C"][0])
-                ]  # filter out days where HP doesn't operate for any hour (min temp is below min constraint)
-                peak_oat = df_peak_oat_constraints["min_oat"].iloc[0]
+            # using index to determine peak oat and capacity to allow for HHWST reset control logic condition
+            peak_oat = temps[df_peak[f"{oat_constraint}_oat_idx"].iloc[0]]
+            peak_cap = tes_awhp_cap[df_peak[f"{oat_constraint}_oat_idx"].iloc[0]]
 
-                peak_cap = _per_unit_heating_capacity_W(
-                    awhp_h, [peak_oat], tes_awhp_h_performance, tes_awhp_h_performance_model
-                )
-                # correct for conditions where if temp is nan, capacity interpolates to nan
-                awhp_cap_tes = np.where(np.isnan(tes_awhp_cap_h), 0, tes_awhp_cap_h)
-
-            elif tes_loop == "cooling":
-                df_peak_oat_constraints = df_peak[
-                    (df_peak["max_oat"] <= awhp_c_performance.constraints["max_temp_C"])
-                ]
-                peak_oat = df_peak_oat_constraints["max_oat"].iloc[0]
-
-                peak_cap = _per_unit_cooling_capacity_W(awhp_c, [peak_oat], awhp_c_performance)
-                awhp_cap_tes = np.where(np.isnan(awhp_cap_c), 0, awhp_cap_c)
-
-            peak_date = df_peak_oat_constraints.head(n=1).index[0]
+            peak_date = df_peak.head(n=1).index[0]
             df_peak_date = df_loads.loc[
                 (df_loads["date"] == peak_date)
             ].copy()  # filter for peak date
 
             # load leveling HP size = peak day loads / 24 (using calculated hrs to allow for measured profiles w/ missing data)
-            awhp_size_tes = (
-                df_peak_oat_constraints.iloc[0]["total_Wh"]
-                / df_peak_oat_constraints.iloc[0]["num_hrs"]
-            )
-            awhp_num_tes = awhp_size_tes / peak_cap[0]
-            awhp_cap_tes_avail = awhp_cap_tes * awhp_num_tes
+            tes_awhp_size = df_peak.iloc[0]["total_Wh"] / df_peak.iloc[0]["num_hrs"]
+            tes_awhp_num = tes_awhp_size / peak_cap
+            tes_awhp_cap_avail = tes_awhp_cap * tes_awhp_num
             print((peak_oat, peak_cap))
-            print((awhp_size_tes, awhp_num_tes))
+            print((tes_awhp_size, tes_awhp_num))
 
             if scen.tes_sizing_mode == "fixed_Wh":
                 TES_size = scen.tes_sizing_value
@@ -622,7 +599,7 @@ def loads_to_site_energy(
             elif scen.tes_sizing_mode == "load_leveling_factor":
                 # find load leveling TES size
                 # TES delta = HP capacity - hourly load
-                df_peak_date["TES_charge_delta"] = awhp_size_tes - df_peak_date[tes_sizing_load]
+                df_peak_date["TES_charge_delta"] = tes_awhp_size - df_peak_date[tes_sizing_load]
                 df_peak_date["TES_charging"] = np.where(
                     df_peak_date["TES_charge_delta"] > 0, df_peak_date["TES_charge_delta"], 0
                 )
@@ -662,7 +639,9 @@ def loads_to_site_energy(
                     condition_off_peak,
                 )
 
-            awhp_cap_tes = df[Col.TES_OPERATE_AWHP.value].to_numpy() * awhp_cap_tes_avail
+            # operating capacity = available capacity, set to 0 where control logic says
+            tes_awhp_cap_op = df[Col.TES_OPERATE_AWHP.value].to_numpy() * tes_awhp_cap_avail
+
             # define OAT-based charge limits
             if scen.tes_oat_reset_dT:
                 if tes_loop == "heating":
@@ -675,22 +654,19 @@ def loads_to_site_energy(
                 print(oat_lim)
                 min_tes_charge = interp_vector(oat_lim, charge_lim, temps) * TES_size
             else:
+                # if no min charge reset, set to 0
                 min_tes_charge = np.full_like(temps, 0)
             # print(pd.DataFrame(data = {"oat": temps, "min_frac": min_tes_charge / TES_size}).sort_values("oat").head(n=25))
 
-            # available_charge_delta = (
-            #     hp_size - df[tes_sizing_load].to_numpy()
-            # )  # available TES delta = HP capacity - hourly load
             TES_charge = list(
                 accumulate(
                     zip(
                         df[tes_sizing_load].to_numpy()[1:],
                         min_tes_charge[1:],
-                        awhp_cap_tes[1:],
-                        awhp_cap_tes_avail[1:],
+                        tes_awhp_cap_op[1:],
+                        tes_awhp_cap_avail[1:],
                         strict=True,
                     ),
-                    # available_charge_delta.copy()[1:],
                     lambda total, element, tes_size=TES_size: update_TES_charge(
                         total, element, tes_size
                     ),
@@ -720,25 +696,20 @@ def loads_to_site_energy(
                 ]
             ]
             df_print["min_charge"] = min_tes_charge
-            df_print["awhp_cap"] = awhp_cap_tes
-            df_print["awhp_cap_avail"] = awhp_cap_tes_avail
+            df_print["awhp_cap_op"] = tes_awhp_cap_op
+            df_print["awhp_cap_avail"] = tes_awhp_cap_avail
             print(
                 df_print.loc[df.index.date == peak_date]
             )  # .loc[(df.index.date == peak_date)] # .head(n=24) # - pd.Timedelta(days=5) #- delta 30*11+12 days is 2001-01-14 in denver
+
             # how many hours does hp go over calculated size?
             df_unmet = df_print.loc[
+                (df_print["t_out_C"].to_numpy() >= tes_awhp_performance.constraints["min_temp_C"])
+                & (df_print["t_out_C"].to_numpy() <= tes_awhp_performance.constraints["max_temp_C"])
+            ]  # first filter out hours where HP wouldn't operate
+            df_unmet = df_unmet.loc[
                 (df_print[tes_remaining_load] - df_print["awhp_cap_avail"]) > 1e-3
-            ]
-            if tes_loop == "heating":  # filter out hours where HP wouldn't operate
-                df_unmet = df_unmet.loc[
-                    (df_unmet["t_out_C"] >= tes_awhp_h_performance.constraints["min_temp_C"][0])
-                    & (df_unmet["t_out_C"] <= tes_awhp_h_performance.constraints["max_temp_C"][0])
-                ]
-            elif tes_loop == "cooling":
-                df_unmet = df_unmet.loc[
-                    (df_unmet["t_out_C"] >= awhp_c_performance.constraints["min_temp_C"])
-                    & (df_unmet["t_out_C"] <= awhp_c_performance.constraints["max_temp_C"])
-                ]
+            ]  # check if remaining load > calculated available AWHP capacity
             print(f"# hours HP over capacity: {len(df_unmet)}")
             print(df_unmet)
 
@@ -926,18 +897,8 @@ def loads_to_site_energy(
         if scen.awhp:
             logger.debug(f"Phase 2: AWHP Heating using equipment '{scen.awhp}'")
 
-            awhp_h_performance_model = scen.awhp_performance_model
             logger.debug(f"AWHP performance calculation model: {awhp_h_performance_model}")
 
-            awhp_h_supply_t = np.array([scen.awhp_h_supply_t])
-
-            awhp_h_performance = _heating_supply_temp_performance(
-                awhp_h, awhp_h_supply_t, temps, awhp_h_performance_model
-            )
-
-            awhp_cap_h = _per_unit_heating_capacity_W(
-                awhp_h, temps, awhp_h_performance, awhp_h_performance_model
-            )
             awhp_cop_h = _per_unit_heating_cop(
                 awhp_h, temps, awhp_h_performance, awhp_h_performance_model
             )
