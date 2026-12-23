@@ -507,6 +507,20 @@ def loads_to_site_energy(
         # =========================
         if scen.awhp:
             awhp_h = library.get_equipment(scen.awhp)
+            # tes_awhp_h_performance_model = scen.awhp_performance_model
+            # awhp_h_performance_model = scen.awhp_performance_model
+            # awhp_h_supply_t = np.array([scen.awhp_h_supply_t])
+
+            # awhp_h_performance = _heating_supply_temp_performance(
+            #     awhp_h, awhp_h_supply_t, temps, awhp_h_performance_model
+            # )
+            # tes_awhp_h_performance = awhp_h_performance
+
+            # awhp_cap_h = _per_unit_heating_capacity_W(
+            #     awhp_h, temps, awhp_h_performance, awhp_h_performance_model
+            # )
+            # tes_awhp_cap_h = awhp_cap_h
+
             if scen.awhp_use_cooling:
                 awhp_c = library.get_equipment(scen.awhp)
                 # we don't have any HPs with >1 CHWST, this can be edited later to match HHWST if needed
@@ -548,6 +562,11 @@ def loads_to_site_energy(
                 tes_sizing_load = Col.COOLING_W.value
                 tes_remaining_load = Col.CHW_REM_W.value
 
+            elif tes_loop == "awhp_driver":
+                pass
+                # first - if awhp is h or c set that directly
+                # second - if larger then do calc
+
             # find peak load day (day with largest total load)
             df_peak = (
                 df_loads.groupby("date")
@@ -562,16 +581,9 @@ def loads_to_site_energy(
 
             if tes_loop == "heating":
                 df_peak_oat_constraints = df_peak[
-                    (df_peak["max_oat"] >= tes_awhp_h_performance.constraints["min_temp_C"][0])
-                ]  # filter out days where HP could never operate (max temp is below min constraint)
-                if (
-                    df_peak_oat_constraints["min_oat"].iloc[0]
-                    < tes_awhp_h_performance.constraints["min_temp_C"][0]
-                ):
-                    # if the min temp on the peak day is below the constraint, set the design sizing temp to the constraint
-                    peak_oat = tes_awhp_h_performance.constraints["min_temp_C"][0]
-                else:
-                    peak_oat = df_peak_oat_constraints["min_oat"].iloc[0]
+                    (df_peak["min_oat"] >= tes_awhp_h_performance.constraints["min_temp_C"][0])
+                ]  # filter out days where HP doesn't operate for any hour (min temp is below min constraint)
+                peak_oat = df_peak_oat_constraints["min_oat"].iloc[0]
 
                 peak_cap = _per_unit_heating_capacity_W(
                     awhp_h, [peak_oat], tes_awhp_h_performance, tes_awhp_h_performance_model
@@ -581,15 +593,9 @@ def loads_to_site_energy(
 
             elif tes_loop == "cooling":
                 df_peak_oat_constraints = df_peak[
-                    (df_peak["min_oat"] <= awhp_c_performance.constraints["max_temp_C"])
+                    (df_peak["max_oat"] <= awhp_c_performance.constraints["max_temp_C"])
                 ]
-                if (
-                    df_peak_oat_constraints["max_oat"].iloc[0]
-                    > awhp_c_performance.constraints["max_temp_C"]
-                ):
-                    peak_oat = awhp_c_performance.constraints["max_temp_C"]
-                else:
-                    peak_oat = df_peak_oat_constraints["max_oat"].iloc[0]
+                peak_oat = df_peak_oat_constraints["max_oat"].iloc[0]
 
                 peak_cap = _per_unit_cooling_capacity_W(awhp_c, [peak_oat], awhp_c_performance)
                 awhp_cap_tes = np.where(np.isnan(awhp_cap_c), 0, awhp_cap_c)
