@@ -129,7 +129,7 @@ class EquipmentScenario(DotAccessMixin, BaseModel):
     tes_sizing_mode: Literal["load_leveling_factor", "fixed_Wh"] | None = None
     tes_sizing_value: float
     tes_control: Literal["load_leveling", "awhp_priority_hrs", "tank_priority_hrs"] | None = None
-    tes_oat_reset_dT: float
+    tes_oat_reset_dT: float | None = None
     tes_peak_period_start: int
     tes_peak_period_end: int
 

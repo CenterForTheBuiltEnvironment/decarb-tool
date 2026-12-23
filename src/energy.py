@@ -657,17 +657,19 @@ def loads_to_site_energy(
                 )
 
             awhp_cap_tes = df[Col.TES_OPERATE_AWHP.value].to_numpy() * awhp_cap_tes_avail
-
             # define OAT-based charge limits
-            if tes_loop == "heating":
-                # min_t = df_peak_date["t_out_C"].min()
-                oat_lim = [peak_oat, peak_oat + scen.tes_oat_reset_dT]
-                charge_lim = [1, 0]
-            elif tes_loop == "cooling":
-                oat_lim = [peak_oat - scen.tes_oat_reset_dT, peak_oat]
-                charge_lim = [0, 1]
-            print(oat_lim)
-            min_tes_charge = interp_vector(oat_lim, charge_lim, temps) * TES_size
+            if scen.tes_oat_reset_dT:
+                if tes_loop == "heating":
+                    # min_t = df_peak_date["t_out_C"].min()
+                    oat_lim = [peak_oat, peak_oat + scen.tes_oat_reset_dT]
+                    charge_lim = [1, 0]
+                elif tes_loop == "cooling":
+                    oat_lim = [peak_oat - scen.tes_oat_reset_dT, peak_oat]
+                    charge_lim = [0, 1]
+                print(oat_lim)
+                min_tes_charge = interp_vector(oat_lim, charge_lim, temps) * TES_size
+            else:
+                min_tes_charge = np.full_like(temps, 0)
             # print(pd.DataFrame(data = {"oat": temps, "min_frac": min_tes_charge / TES_size}).sort_values("oat").head(n=25))
 
             # available_charge_delta = (
@@ -715,8 +717,8 @@ def loads_to_site_energy(
             df_print["awhp_cap"] = awhp_cap_tes
             df_print["awhp_cap_avail"] = awhp_cap_tes_avail
             print(
-                df_print.loc[df.index.date == (peak_date - pd.Timedelta(days=12))]
-            )  # .loc[(df.index.date == peak_date)] # .head(n=24) # - pd.Timedelta(days=5)
+                df_print.loc[df.index.date == peak_date]
+            )  # .loc[(df.index.date == peak_date)] # .head(n=24) # - pd.Timedelta(days=5) #- delta 30*11+12 days is 2001-01-14 in denver
             # how many hours does hp go over calculated size?
             df_unmet = df_print.loc[
                 (df_print[tes_remaining_load] - df_print["awhp_cap_avail"]) > 1e-3
