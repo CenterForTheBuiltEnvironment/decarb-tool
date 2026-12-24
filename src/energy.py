@@ -493,18 +493,19 @@ def loads_to_site_energy(
             df[Col.FUEL_SWITCHING.value] = False
 
         # =========================
-        # Load shifting with TES (optional)
+        # Phase 1 - Load shifting with TES (optional)
         # =========================
-
         # ---- awhp performance data ----
         if scen.awhp:
             awhp_h = library.get_equipment(scen.awhp)
             awhp_h_performance_model = scen.awhp_performance_model
             awhp_h_supply_t = np.array([scen.awhp_h_supply_t])
+            awhp_sizing_priority = scen.awhp_sizing_priority if scen.awhp_use_cooling else "heating"
 
             awhp_h_performance = _heating_supply_temp_performance(
                 awhp_h, awhp_h_supply_t, temps, awhp_h_performance_model
             )
+            # print(awhp_h_performance)
 
             awhp_cap_h = _per_unit_heating_capacity_W(
                 awhp_h, temps, awhp_h_performance, awhp_h_performance_model
@@ -520,13 +521,11 @@ def loads_to_site_energy(
 
                 awhp_c_performance = awhp_c.performance_cooling.leaving_supply_t[awhp_c_supply_t]
                 awhp_cap_c = _per_unit_cooling_capacity_W(awhp_c, temps, awhp_c_performance)
-                print(awhp_c_performance)
+                # print(awhp_c_performance)
 
-            awhp_sizing_priority = scen.awhp_sizing_priority if scen.awhp_use_cooling else "heating"
-
-        tes_loop = scen.tes_loop  # heating, cooling, awhp_driver
+        tes_loop = scen.tes_loop
         if tes_loop and scen.awhp:
-            print(awhp_h_performance)
+            logger.debug("Phase 1: TES load shifting")
 
             # ---- sizing ----
             df_loads = load.df.copy()
@@ -566,7 +565,7 @@ def loads_to_site_energy(
             df_loads_oat_constraints = df_loads[
                 (df_loads["t_out_C"].to_numpy() >= tes_awhp_performance.constraints["min_temp_C"])
                 & (df_loads["t_out_C"].to_numpy() <= tes_awhp_performance.constraints["max_temp_C"])
-            ]  # filter out hours where HP doesn't operate
+            ]  # first filter out hours where HP doesn't operate
 
             df_peak = (
                 df_loads_oat_constraints.groupby("date")
@@ -582,29 +581,23 @@ def loads_to_site_energy(
             )
             df_peak["min_oat_idx"] = df_loads.index.get_indexer(df_peak["min_oat_timestamp"])
             df_peak["max_oat_idx"] = df_loads.index.get_indexer(df_peak["max_oat_timestamp"])
-            df_peak = df_peak[
-                df_peak["num_hrs"] == 24
-            ]  # use full day to size - filter out any days with less than 24 hrs
+            # use full day to size - filter out any days with less than 24 hrs
+            df_peak = df_peak[df_peak["num_hrs"] == 24]
 
             # using index to determine peak oat and capacity to allow for HHWST reset control logic condition
             peak_oat = temps[df_peak[f"{oat_constraint}_oat_idx"].iloc[0]]
             peak_cap = tes_awhp_cap[df_peak[f"{oat_constraint}_oat_idx"].iloc[0]]
 
             peak_date = df_peak.head(n=1).index[0]
-            df_peak_date = df_loads.loc[
-                (df_loads["date"] == peak_date)
-            ].copy()  # filter for peak date
+            df_peak_date = df_loads.loc[(df_loads["date"] == peak_date)].copy()
 
-            # load leveling HP size = peak day loads / 24 (using calculated hrs to allow for measured profiles w/ missing data)
-            tes_awhp_size = df_peak.iloc[0]["total_Wh"] / df_peak.iloc[0]["num_hrs"]
+            # load leveling AWHP size = average of peak day loads
+            tes_awhp_size = df_peak.iloc[0]["total_Wh"] / 24
             tes_awhp_num = tes_awhp_size / peak_cap
             tes_awhp_cap_avail = tes_awhp_cap * tes_awhp_num
-            print((peak_oat, peak_cap))
-            print((tes_awhp_size, tes_awhp_num))
 
             if scen.tes_sizing_mode == "fixed_Wh":
                 TES_size = scen.tes_sizing_value
-                # print(TES_size)
 
             elif scen.tes_sizing_mode == "load_leveling_factor":
                 # find load leveling TES size
@@ -619,25 +612,30 @@ def loads_to_site_energy(
                 # print(df_peak_date)
 
                 df_TES_sums = df_peak_date[["TES_charging", "TES_discharging"]].agg("sum")
-                # add debug warning/error if sums don't match
                 TES_size = df_TES_sums["TES_charging"] * scen.tes_sizing_value
-                print(df_TES_sums)
+
+                if abs(df_TES_sums["TES_charging"] + df_TES_sums["TES_discharging"]) > 1:
+                    logger.error(
+                        f"Error in TES sizing: peak day charging ({df_TES_sums["TES_charging"]:,.0f} Wh) does not match peak day discharging ({df_TES_sums["TES_discharging"]:,.0f} Wh)"
+                    )
 
             logger.debug(
-                f"TES sizing: loop={tes_loop}, mode={scen.tes_sizing_mode}, value={scen.tes_sizing_value}, peak day={peak_date}\n"
-                f"TES capacity={TES_size:,.2f} Wh, with load leveling AWHP capacity={tes_awhp_size:,.2f} W"
+                f"TES sizing: loop={tes_loop}, mode={scen.tes_sizing_mode}, value={scen.tes_sizing_value}, "
+                f"peak day={peak_date} with {oat_constraint} OAT={peak_oat:.1f}°C, "
+                f"TES capacity={TES_size:,.2f} Wh, with load leveling AWHP capacity={tes_awhp_size:,.2f} W ({tes_awhp_num:.2f} units)"
             )
 
             # ---- control ----
             tes_control = scen.tes_control
+            logger.debug(f"TES control: {tes_control}")
             df[Col.TES_OPERATE_AWHP.value] = np.full_like(temps, True)  # for load leveling
 
             if tes_control in ["awhp_priority_hrs", "tank_priority_hrs"]:
-                if tes_control == "awhp_priority_hrs":  # 2
+                if tes_control == "awhp_priority_hrs":
                     # prioritize AWHP during provided hours
                     condition_on_peak = True
                     condition_off_peak = False
-                elif tes_control == "tank_priority_hrs":  # 3
+                elif tes_control == "tank_priority_hrs":
                     # prioritize tank during provided hours
                     condition_on_peak = False
                     condition_off_peak = True
@@ -653,6 +651,7 @@ def loads_to_site_energy(
                     condition_on_peak,
                     condition_off_peak,
                 )
+                logger.debug(f"TES control priority period: hour {start_hr} to {end_hr}")
 
             # operating capacity = available capacity, set to 0 where control logic says
             tes_awhp_cap_op = df[Col.TES_OPERATE_AWHP.value].to_numpy() * tes_awhp_cap_avail
@@ -660,14 +659,18 @@ def loads_to_site_energy(
             # define OAT-based charge limits
             if scen.tes_oat_reset_dT:
                 if tes_loop == "heating":
-                    # min_t = df_peak_date["t_out_C"].min()
                     oat_lim = [peak_oat, peak_oat + scen.tes_oat_reset_dT]
                     charge_lim = [1, 0]
+
                 elif tes_loop == "cooling":
                     oat_lim = [peak_oat - scen.tes_oat_reset_dT, peak_oat]
                     charge_lim = [0, 1]
-                print(oat_lim)
+
                 min_tes_charge = interp_vector(oat_lim, charge_lim, temps) * TES_size
+                logger.debug(
+                    f"TES minimum charge reset: {charge_lim[0]*100}% charge at {oat_lim[0]:.1f}°C,"
+                    f" {charge_lim[1]*100}% charge at {oat_lim[1]:.1f}°C"
+                )
             else:
                 # if no min charge reset, set to 0
                 min_tes_charge = np.full_like(temps, 0)
@@ -689,50 +692,60 @@ def loads_to_site_energy(
                 )
             )
             df[Col.TES_CHARGE_WH.value] = TES_charge
+            # delta = current - previous hour
             df[Col.TES_CHARGE_DELTA_W.value] = (
                 TES_charge
                 - df[Col.TES_CHARGE_WH.value].shift(1, fill_value=TES_charge[0]).to_numpy()
-            )  # delta = current - previous
-            df[tes_remaining_load] += df[
-                Col.TES_CHARGE_DELTA_W.value
-            ].to_numpy()  # update remaining load
+            )
+            # update remaining load
+            df[tes_remaining_load] += df[Col.TES_CHARGE_DELTA_W.value].to_numpy()
+            # set to 0 if the value is very small to avoid very small sizing in subsequent calcs
             df[tes_remaining_load] = np.where(
                 df[tes_remaining_load] > 1e-4, df[tes_remaining_load], 0
-            )  # set to 0 if the value is very small to avoid very small sizing in subsequent calcs
+            )
 
             # debugging
-            df_print = df.copy()[
-                [
-                    "t_out_C",
-                    tes_sizing_load,
-                    tes_remaining_load,
-                    "TES_charge_Wh",
-                    "TES_charge_delta_W",
-                ]
-            ]
-            df_print["min_charge"] = min_tes_charge
-            df_print["awhp_cap_op"] = tes_awhp_cap_op
-            df_print["awhp_cap_avail"] = tes_awhp_cap_avail
-            print(
-                df_print.loc[df.index.date == peak_date]
-            )  # .loc[(df.index.date == peak_date)] # .head(n=24) # - pd.Timedelta(days=5) #- delta 30*11+12 days is 2001-01-14 in denver
+            # df_print = df.copy()[
+            #     [
+            #         "t_out_C",
+            #         tes_sizing_load,
+            #         tes_remaining_load,
+            #         "TES_charge_Wh",
+            #         "TES_charge_delta_W",
+            #     ]
+            # ]
+            # df_print["min_charge"] = min_tes_charge
+            # df_print["awhp_cap_op"] = tes_awhp_cap_op
+            # df_print["awhp_cap_avail"] = tes_awhp_cap_avail
+            # print(
+            #     df_print.loc[df.index.date == peak_date]
+            # )  # .loc[(df.index.date == peak_date)] # .head(n=24) # - pd.Timedelta(days=5) #- delta 30*11+12 days is 2001-01-14 in denver
 
-            # how many hours does hp go over calculated size?
-            df_unmet = df_print.loc[
-                (df_print["t_out_C"].to_numpy() >= tes_awhp_performance.constraints["min_temp_C"])
-                & (df_print["t_out_C"].to_numpy() <= tes_awhp_performance.constraints["max_temp_C"])
-            ]  # first filter out hours where HP wouldn't operate
-            df_unmet = df_unmet.loc[
-                (df_print[tes_remaining_load] - df_print["awhp_cap_avail"]) > 1e-3
-            ]  # check if remaining load > calculated available AWHP capacity
-            print(f"# hours HP over capacity: {len(df_unmet)}")
-            print(df_unmet)
+            # warning for any hours where AWHP would go over calculated load leveling size
+            df_unmet = df.loc[
+                # check if remaining load > calculated available AWHP capacity
+                ((df[tes_remaining_load].to_numpy() - tes_awhp_cap_avail) > 1e-3)
+                # filter out hours where HP wouldn't operate
+                & (df["t_out_C"].to_numpy() >= tes_awhp_performance.constraints["min_temp_C"])
+                & (df["t_out_C"].to_numpy() <= tes_awhp_performance.constraints["max_temp_C"])
+            ]
+            max_unmet_awhp_cap = df_unmet[tes_remaining_load].max()
+            max_unmet_awhp_cap_diff = 100 * (max_unmet_awhp_cap - tes_awhp_size) / tes_awhp_size
+            if len(df_unmet) > 0:
+                logger.warning(
+                    f"AWHP will exceed calculated load leveling capacity for {len(df_unmet)} hours. "
+                    f"Maximum capacity will be {max_unmet_awhp_cap_diff:.1f}% larger = {max_unmet_awhp_cap:,.2f} W. "
+                    f"Consider increasing the minimum charge reset temperature range."
+                )
+            # print(df_unmet)
+
+            logger.debug("Phase 1 complete")
 
         # =========================
-        # Phase 1 - HR WWHP (optional)
+        # Phase 2 - HR WWHP (optional)
         # =========================
         if scen.hr_wwhp:
-            logger.debug(f"Phase 1: HR WWHP using equipment '{scen.hr_wwhp}'")
+            logger.debug(f"Phase 2: HR WWHP using equipment '{scen.hr_wwhp}'")
             hr_wwhp = library.get_equipment(scen.hr_wwhp)
 
             hr_wwhp_h_performance_model = scen.hr_wwhp_performance_model
@@ -902,15 +915,15 @@ def loads_to_site_energy(
                 else 0
             )
             logger.debug(
-                f"Phase 1 complete: HR WWHP covers {hr_coverage_heating:.1f}% of heating load"
+                f"Phase 2 complete: HR WWHP covers {hr_coverage_heating:.1f}% of heating load"
                 f" and {hr_coverage_cooling:.1f}% of cooling load"
             )
 
         # =========================
-        # Phase 2 - AWHP Heating
+        # Phase 3 - AWHP Heating
         # =========================
         if scen.awhp:
-            logger.debug(f"Phase 2: AWHP Heating using equipment '{scen.awhp}'")
+            logger.debug(f"Phase 3: AWHP Heating using equipment '{scen.awhp}'")
 
             logger.debug(f"AWHP performance calculation model: {awhp_h_performance_model}")
 
@@ -1040,15 +1053,15 @@ def loads_to_site_energy(
                 if np.nansum(df[Col.HHW_W.value]) > 0
                 else 0
             )
-            logger.debug(f"Phase 2 complete: AWHP covers {awhp_h_coverage:.1f}% of heating load")
+            logger.debug(f"Phase 3 complete: AWHP covers {awhp_h_coverage:.1f}% of heating load")
 
         # =========================
-        # Phase 3 - Boiler (optional)
+        # Phase 4 - Boiler (optional)
         # =========================
         backup_heating = library.get_equipment(scen.backup_heating)
         if backup_heating.fuel == "natural_gas":
             eff = _constant_heating_efficiency(backup_heating)
-            logger.debug(f"Phase 3: Boiler '{backup_heating.eq_id}' with efficiency={eff}")
+            logger.debug(f"Phase 4: Boiler '{backup_heating.eq_id}' with efficiency={eff}")
 
             boiler_served_W = df[Col.HHW_REM_W].to_numpy()
             gas_Wh = boiler_served_W / eff
@@ -1069,7 +1082,7 @@ def loads_to_site_energy(
             df[Col.BOILER_CAP_W.value] = backup_heating.capacity_W
 
             if scen.fuel_switching:
-                logger.debug("Phase 3 complete")
+                logger.debug("Phase 4 complete")
                 # boiler coverage calculation would be incorrect for fuel switching so skipped here
             else:
                 boiler_coverage = (
@@ -1082,11 +1095,11 @@ def loads_to_site_energy(
                     else 0
                 )
                 logger.debug(
-                    f"Phase 3 complete: Boiler covers {boiler_coverage:.1f}% of heating load"
+                    f"Phase 4 complete: Boiler covers {boiler_coverage:.1f}% of heating load"
                 )
 
         # =========================
-        # Phase 4 - Electric resistance (if heating remains)
+        # Phase 5 - Electric resistance (if heating remains)
         # =========================
         remaining_h_W = df[Col.HHW_REM_W.value].to_numpy()
         if np.any(remaining_h_W > 1e-9):
@@ -1100,7 +1113,7 @@ def loads_to_site_energy(
                 else 0
             )
             logger.warning(
-                f"Phase 4: Electric resistance backup required - "
+                f"Phase 5: Electric resistance backup required - "
                 f"{remaining_kWh:.1f} kWh ({elec_res_coverage:.1f}% of heating load) unmet by HR/AWHP/Boiler"
             )
             if np.nansum(df[Col.GAS_BOILER_WH.value]) != 0:
@@ -1125,10 +1138,10 @@ def loads_to_site_energy(
             df[Col.HHW_REM_W.value] = 0.0
 
         # =========================
-        # Phase 5 - AWHP Cooling
+        # Phase 6 - AWHP Cooling
         # =========================
         if scen.awhp and scen.awhp_use_cooling:
-            logger.debug(f"Phase 5: AWHP Cooling with {awhp_num:.2f} units")
+            logger.debug(f"Phase 6: AWHP Cooling with {awhp_num:.2f} units")
 
             awhp_cop_c = _per_unit_cooling_cop(awhp_c, temps, awhp_c_performance)
 
@@ -1166,17 +1179,17 @@ def loads_to_site_energy(
                 if np.nansum(df[Col.CHW_W.value]) > 0
                 else 0
             )
-            logger.debug(f"Phase 5 complete: AWHP covers {awhp_c_coverage:.1f}% of cooling load")
+            logger.debug(f"Phase 6 complete: AWHP covers {awhp_c_coverage:.1f}% of cooling load")
 
         # =========================
-        # Phase 6 - Electric chiller fallback
+        # Phase 7 - Electric chiller fallback
         # =========================
         if df[Col.CHW_REM_W.value].sum() > 1e-9:
             remaining_c_kWh = df[Col.CHW_REM_W.value].sum() / 1000
             chiller_cop = 5.0  # default
             if scen.chiller:
                 logger.debug(
-                    f"Phase 6: Chiller '{scen.chiller}' handling {remaining_c_kWh:.1f} kWh remaining cooling"
+                    f"Phase 7: Chiller '{scen.chiller}' handling {remaining_c_kWh:.1f} kWh remaining cooling"
                 )
                 chl = library.get_equipment(scen.chiller)
                 # prefer explicit efficiency (treat as COP for chiller), otherwise try COP curve
@@ -1185,7 +1198,7 @@ def loads_to_site_energy(
                     chiller_cop = eff
                 else:
                     logger.warning(
-                        f"Phase 6: Using default chiller COP={chiller_cop} for {remaining_c_kWh:.1f} kWh - no chiller specified"
+                        f"Phase 7: Using default chiller COP={chiller_cop} for {remaining_c_kWh:.1f} kWh - no chiller specified"
                     )
                     cop_curve = _per_unit_cooling_cop(chl, temps)  # could be array
                     if not np.isnan(cop_curve).all():
@@ -1250,6 +1263,13 @@ def loads_to_site_energy(
             df[Col.CHILLER_REFRIGERANT.value] = chiller_refrigerant
             df[Col.CHILLER_REFRIGERANT_WEIGHT_KG.value] = chiller_refrigerant_weight_kg
             df[Col.CHILLER_REFRIGERANT_GWP.value] = chiller_refrigerant_gwp_kg
+
+            chl_coverage = (
+                (np.nansum(served_W) / np.nansum(df[Col.CHW_W.value])) * 100
+                if np.nansum(df[Col.CHW_W.value]) > 0
+                else 0
+            )
+            logger.debug(f"Phase 7 complete: Chiller covers {chl_coverage:.1f}% of cooling load")
 
             df = df.round(4)
 
