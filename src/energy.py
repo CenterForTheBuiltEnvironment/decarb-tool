@@ -169,7 +169,7 @@ def _equipment_data_validation(library: EquipmentLibrary, scenario_ids: list[str
                 raise ValueError(
                     f"Equipment scenario '{scen.eq_scen_id}' has unrecognized TES control model: '{scen.tes_control}'."
                 )
-            if scen.tes_oat_reset_dT < 0:
+            if scen.tes_oat_reset_dT and scen.tes_oat_reset_dT < 0:
                 raise ValueError(
                     f"Equipment scenario '{scen.eq_scen_id}' requires "
                     f"'tes_oat_reset_dT' to be non-negative."
@@ -1135,11 +1135,7 @@ def loads_to_site_energy(
                 # boiler coverage calculation would be incorrect for fuel switching so skipped here
             else:
                 boiler_coverage = (
-                    (
-                        np.nansum(np.nansum(df[Col.BOILER_HHW_W.value]))
-                        / np.nansum(df[Col.HHW_W.value])
-                    )
-                    * 100
+                    (np.nansum(df[Col.BOILER_HHW_W.value]) / np.nansum(df[Col.HHW_W.value])) * 100
                     if np.nansum(df[Col.HHW_W.value]) > 0
                     else 0
                 )
