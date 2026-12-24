@@ -56,7 +56,7 @@ def _equipment_data_validation(library: EquipmentLibrary, scenario_ids: list[str
                 "min_turndown",
             ]:
                 raise ValueError(
-                    f"HR WWHP scenario '{scen.eq_scen_id}' has unrecognized balancing heat rejection control model: '{scen.hr_eac_rejection_controlhr_eac_rejection_control}'."
+                    f"HR WWHP scenario '{scen.eq_scen_id}' has unrecognized balancing heat rejection control model: '{scen.hr_eac_rejection_control}'."
                 )
             if scen.hr_eac_recovery_control not in [
                 "max_heat_recovery",
@@ -69,6 +69,10 @@ def _equipment_data_validation(library: EquipmentLibrary, scenario_ids: list[str
                 raise ValueError(
                     f"HR WWHP scenario '{scen.eq_scen_id}' requires "
                     f"balancing heat recovery and rejection capacity to be non-negative."
+                )
+            if scen.tes_loop:
+                raise ValueError(
+                    f"Equipment scenario '{scen.eq_scen_id}' cannot have both TES and HR WWHP enabled."
                 )
 
         if scen.awhp:
@@ -145,6 +149,41 @@ def _equipment_data_validation(library: EquipmentLibrary, scenario_ids: list[str
         backup_heating = library.get_equipment(scen.backup_heating)
         if backup_heating.fuel == "natural_gas":
             _raise_on_equipment_errors(backup_heating, ("heating",))
+
+        # tes checks
+        if scen.tes_loop and scen.tes_loop not in ["heating", "cooling", "awhp_driver"]:
+            raise ValueError(
+                f"Equipment scenario '{scen.eq_scen_id}' has unrecognized TES loop selection: '{scen.tes_loop}'."
+            )
+        if scen.tes_loop:
+            if scen.tes_sizing_mode not in ["load_leveling_factor", "fixed_Wh"]:
+                raise ValueError(
+                    f"Equipment scenario '{scen.eq_scen_id}' has unrecognized TES sizing mode: '{scen.tes_sizing_mode}'."
+                )
+            if scen.tes_sizing_value < 0:
+                raise ValueError(
+                    f"Equipment scenario '{scen.eq_scen_id}' requires "
+                    f"'tes_sizing_value' to be non-negative."
+                )
+            if scen.tes_control not in ["load_leveling", "awhp_priority_hrs", "tank_priority_hrs"]:
+                raise ValueError(
+                    f"Equipment scenario '{scen.eq_scen_id}' has unrecognized TES control model: '{scen.tes_control}'."
+                )
+            if scen.tes_oat_reset_dT < 0:
+                raise ValueError(
+                    f"Equipment scenario '{scen.eq_scen_id}' requires "
+                    f"'tes_oat_reset_dT' to be non-negative."
+                )
+            if not (0 <= scen.tes_peak_period_start <= 23):
+                raise ValueError(
+                    f"Equipment scenario '{scen.eq_scen_id}' requires "
+                    f"'tes_peak_period_start' hour value between 0 and 23."
+                )
+            if not (0 <= scen.tes_peak_period_end <= 23):
+                raise ValueError(
+                    f"Equipment scenario '{scen.eq_scen_id}' requires "
+                    f"'tes_peak_period_end' hour value between 0 and 23."
+                )
 
 
 def _heat_recovery_plr_curve(e: Equipment, performance: PerformanceCurves) -> pd.DataFrame:
@@ -705,21 +744,22 @@ def loads_to_site_energy(
             )
 
             # debugging
-            # df_print = df.copy()[
-            #     [
-            #         "t_out_C",
-            #         tes_sizing_load,
-            #         tes_remaining_load,
-            #         "TES_charge_Wh",
-            #         "TES_charge_delta_W",
-            #     ]
-            # ]
-            # df_print["min_charge"] = min_tes_charge
-            # df_print["awhp_cap_op"] = tes_awhp_cap_op
-            # df_print["awhp_cap_avail"] = tes_awhp_cap_avail
-            # print(
-            #     df_print.loc[df.index.date == peak_date]
-            # )  # .loc[(df.index.date == peak_date)] # .head(n=24) # - pd.Timedelta(days=5) #- delta 30*11+12 days is 2001-01-14 in denver
+            df_print = df.copy()[
+                [
+                    "t_out_C",
+                    tes_sizing_load,
+                    tes_remaining_load,
+                    "TES_charge_Wh",
+                    "TES_charge_delta_W",
+                ]
+            ]
+            # df_print["hr"] = df_print.index.hour
+            df_print["min_charge"] = min_tes_charge
+            df_print["awhp_cap_op"] = tes_awhp_cap_op
+            df_print["awhp_cap_avail"] = tes_awhp_cap_avail
+            print(
+                df_print.loc[df.index.date == peak_date]
+            )  # .loc[(df.index.date == peak_date)] # .head(n=24) # - pd.Timedelta(days=5) #- delta 30*11+12 days is 2001-01-14 in denver
 
             # warning for any hours where AWHP would go over calculated load leveling size
             df_unmet = df.loc[
