@@ -522,6 +522,8 @@ def loads_to_site_energy(
                 awhp_cap_c = _per_unit_cooling_capacity_W(awhp_c, temps, awhp_c_performance)
                 print(awhp_c_performance)
 
+            awhp_sizing_priority = scen.awhp_sizing_priority if scen.awhp_use_cooling else "heating"
+
         tes_loop = scen.tes_loop  # heating, cooling, awhp_driver
         if tes_loop and scen.awhp:
             print(awhp_h_performance)
@@ -529,6 +531,19 @@ def loads_to_site_energy(
             # ---- sizing ----
             df_loads = load.df.copy()
             df_loads["date"] = df_loads.index.date
+
+            if tes_loop == "awhp_driver":
+                logger.debug(f"TES sizing priority = AWHP sizing basis, {awhp_sizing_priority}")
+                if awhp_sizing_priority in ["heating", "cooling"]:
+                    tes_loop = awhp_sizing_priority
+
+                elif awhp_sizing_priority == "larger":
+                    load_ref = {
+                        "heating": df[Col.HHW_W.value].max(),
+                        "cooling": df[Col.CHW_W.value].max(),
+                    }
+                    tes_loop = max(load_ref, key=load_ref.get)
+                    logger.debug(f"Dominant load = {tes_loop}")
 
             if tes_loop == "heating":
                 tes_sizing_load = Col.HEATING_W.value
@@ -543,11 +558,6 @@ def loads_to_site_energy(
                 tes_awhp_performance = awhp_c_performance
                 tes_awhp_cap = awhp_cap_c
                 oat_constraint = "max"
-
-            elif tes_loop == "awhp_driver":
-                pass
-                # first - if awhp is h or c set that directly
-                # second - if larger then do calc
 
             # correct for conditions where if temp is nan, capacity interpolates to nan
             tes_awhp_cap = np.where(np.isnan(tes_awhp_cap), 0, tes_awhp_cap)
@@ -612,6 +622,11 @@ def loads_to_site_energy(
                 # add debug warning/error if sums don't match
                 TES_size = df_TES_sums["TES_charging"] * scen.tes_sizing_value
                 print(df_TES_sums)
+
+            logger.debug(
+                f"TES sizing: loop={tes_loop}, mode={scen.tes_sizing_mode}, value={scen.tes_sizing_value}, peak day={peak_date}\n"
+                f"TES capacity={TES_size:,.2f} Wh, with load leveling AWHP capacity={tes_awhp_size:,.2f} W"
+            )
 
             # ---- control ----
             tes_control = scen.tes_control
@@ -907,22 +922,21 @@ def loads_to_site_energy(
             sizing_mode = scen.awhp_sizing_mode
             sizing_value = scen.awhp_sizing_value
             redundancy = scen.awhp_redundancy
-            sizing_priority = scen.awhp_sizing_priority if scen.awhp_use_cooling else "heating"
 
             # Determine reference capacity
-            if sizing_priority == "heating":
+            if awhp_sizing_priority == "heating":
                 sizing_load = Col.HHW_REM_W.value
                 cap_ref = _awhp_reference_capacity(
                     awhp_h, awhp_h_performance, awhp_h_supply_t, "heating"
                 )
 
-            elif sizing_priority == "cooling":
+            elif awhp_sizing_priority == "cooling":
                 sizing_load = Col.CHW_REM_W.value
                 cap_ref = _awhp_reference_capacity(
                     awhp_c, awhp_c_performance, awhp_c_supply_t, "cooling"
                 )
 
-            elif sizing_priority == "larger" and sizing_mode in [
+            elif awhp_sizing_priority == "larger" and sizing_mode in [
                 "integer_sizing_peak_load",
                 "fractional_sizing_peak_load",
             ]:
@@ -972,7 +986,7 @@ def loads_to_site_energy(
             awhp_num_r = awhp_num + redundancy
 
             logger.debug(
-                f"AWHP sizing: priority={sizing_priority}, mode={sizing_mode}, value={sizing_value}, "
+                f"AWHP sizing: priority={awhp_sizing_priority}, mode={sizing_mode}, value={sizing_value}, "
                 f"units={awhp_num:.2f}, with {redundancy} redundant = {awhp_num_r:.2f} total"
             )
 
