@@ -1588,16 +1588,18 @@ def update_load_shifting_inputs_on_tes_change(tes_loop):
     Output("edit-tes-loop", "disabled"),
     Output("edit-tes-loop", "value", allow_duplicate=True),
     Input("edit-hr-wwhp-select", "value"),
+    Input("edit-awhp-select", "value"),
     Input("edit-fuel-switching", "checked"),
     State("edit-tes-loop", "value"),
     prevent_initial_call=True,
 )
-def update_tes_input(wwhp_id, fuel_switching, tes_loop):
-    """Enable/disable TES loop input and update value when WWHP or fuel switching selection changes."""
+def update_tes_input(wwhp_id, awhp_id, fuel_switching, tes_loop):
+    """Enable/disable TES loop input and update value when HP or fuel switching selection changes."""
 
-    # Disable input if WWHP is selected
+    # Disable input if WWHP is selected or AWHP is not selected
     wwhp_selected = wwhp_id and wwhp_id != "None"
-    disabled = wwhp_selected or fuel_switching
+    awhp_selected = awhp_id and awhp_id != "None"
+    disabled = wwhp_selected or fuel_switching or not awhp_selected
 
     # Set value to None if disabled condition is met, otherwise preserve last value
     value = "None" if disabled else tes_loop

@@ -539,7 +539,10 @@ def loads_to_site_energy(
             awhp_h = library.get_equipment(scen.awhp)
             awhp_h_performance_model = scen.awhp_performance_model
             awhp_h_supply_t = np.array([scen.awhp_h_supply_t])
+
             awhp_sizing_priority = scen.awhp_sizing_priority if scen.awhp_use_cooling else "heating"
+            awhp_sizing_mode = scen.awhp_sizing_mode
+            awhp_sizing_value = scen.awhp_sizing_value
 
             awhp_h_performance = _heating_supply_temp_performance(
                 awhp_h, awhp_h_supply_t, temps, awhp_h_performance_model
@@ -565,6 +568,15 @@ def loads_to_site_energy(
         tes_loop = scen.tes_loop
         if tes_loop and scen.awhp:
             logger.debug("Phase 1: TES load shifting")
+
+            if (awhp_sizing_mode == "fixed_num_units") or (
+                awhp_sizing_mode in ["integer_sizing_peak_load", "fractional_sizing_peak_load"]
+                and awhp_sizing_value != 1
+            ):
+                logger.warning(
+                    "TES sizing and control logic assumes the AWHP is sized for 100% of peak load. "
+                    "The current AWHP sizing selection will result in inaccurate TES capacity and operation."
+                )
 
             # ---- sizing ----
             df_loads = load.df.copy()
@@ -639,8 +651,7 @@ def loads_to_site_energy(
                 TES_size = scen.tes_sizing_value
 
             elif scen.tes_sizing_mode == "load_leveling_factor":
-                # find load leveling TES size
-                # TES delta = HP capacity - hourly load
+                # TES delta = AWHP capacity - hourly load (discharging if load > AWHP cap, charging otherwise)
                 df_peak_date["TES_charge_delta"] = tes_awhp_size - df_peak_date[tes_sizing_load]
                 df_peak_date["TES_charging"] = np.where(
                     df_peak_date["TES_charge_delta"] > 0, df_peak_date["TES_charge_delta"], 0
@@ -757,9 +768,9 @@ def loads_to_site_energy(
             df_print["min_charge"] = min_tes_charge
             df_print["awhp_cap_op"] = tes_awhp_cap_op
             df_print["awhp_cap_avail"] = tes_awhp_cap_avail
-            print(
-                df_print.loc[df.index.date == peak_date]
-            )  # .loc[(df.index.date == peak_date)] # .head(n=24) # - pd.Timedelta(days=5) #- delta 30*11+12 days is 2001-01-14 in denver
+            # print(
+            #     df_print.loc[df.index.date == peak_date]
+            # )  # .loc[(df.index.date == peak_date)] # .head(n=24) # - pd.Timedelta(days=5) #- delta 30*11+12 days is 2001-01-14 in denver
 
             # warning for any hours where AWHP would go over calculated load leveling size
             df_unmet = df.loc[
@@ -972,8 +983,6 @@ def loads_to_site_energy(
             )
 
             # --- Sizing Logic ---
-            sizing_mode = scen.awhp_sizing_mode
-            sizing_value = scen.awhp_sizing_value
             redundancy = scen.awhp_redundancy
 
             # Determine reference capacity
@@ -989,7 +998,7 @@ def loads_to_site_energy(
                     awhp_c, awhp_c_performance, awhp_c_supply_t, "cooling"
                 )
 
-            elif awhp_sizing_priority == "larger" and sizing_mode in [
+            elif awhp_sizing_priority == "larger" and awhp_sizing_mode in [
                 "integer_sizing_peak_load",
                 "fractional_sizing_peak_load",
             ]:
@@ -1003,10 +1012,10 @@ def loads_to_site_energy(
                 }
                 num = {
                     Col.HHW_REM_W.value: float(df[Col.HHW_REM_W.value].max())
-                    * sizing_value
+                    * awhp_sizing_value
                     / cap_ref[Col.HHW_REM_W.value],
                     Col.CHW_REM_W.value: float(df[Col.CHW_REM_W.value].max())
-                    * sizing_value
+                    * awhp_sizing_value
                     / cap_ref[Col.CHW_REM_W.value],
                 }
                 sizing_load = max(num, key=num.get)
@@ -1015,22 +1024,22 @@ def loads_to_site_energy(
                 logger.debug(f"{sizing_load} drives AWHP sizing.")
 
             # Determine number of units
-            if sizing_mode in [
+            if awhp_sizing_mode in [
                 "integer_sizing_peak_load",
                 "fractional_sizing_peak_load",
             ]:
                 # Fraction of peak load at reference temperature
                 peak_load_W = float(df[sizing_load].max())
-                target_load_W = peak_load_W * sizing_value
+                target_load_W = peak_load_W * awhp_sizing_value
 
-                if sizing_mode == "integer_sizing_peak_load":
+                if awhp_sizing_mode == "integer_sizing_peak_load":
                     awhp_num = np.ceil(target_load_W / cap_ref)
                     awhp_num = int(max(1, awhp_num))  # Ensure at least one unit
                 else:
                     awhp_num = target_load_W / cap_ref
 
-            elif sizing_mode == "fixed_num_units":
-                awhp_num = np.ceil(sizing_value)
+            elif awhp_sizing_mode == "fixed_num_units":
+                awhp_num = np.ceil(awhp_sizing_value)
                 awhp_num = int(max(1, awhp_num))  # Ensure at least one unit
 
             awhp_num = max(awhp_num, 0)
@@ -1039,7 +1048,7 @@ def loads_to_site_energy(
             awhp_num_r = awhp_num + redundancy
 
             logger.debug(
-                f"AWHP sizing: priority={awhp_sizing_priority}, mode={sizing_mode}, value={sizing_value}, "
+                f"AWHP sizing: priority={awhp_sizing_priority}, mode={awhp_sizing_mode}, value={awhp_sizing_value}, "
                 f"units={awhp_num:.2f}, with {redundancy} redundant = {awhp_num_r:.2f} total"
             )
 
