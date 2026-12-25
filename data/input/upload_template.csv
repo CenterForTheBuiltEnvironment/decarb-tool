@@ -1,1 +1,1 @@
-﻿timestamp,t_out_C,heating_W,cooling_W
+﻿timestamp,t_out_C,heating_W,cooling_W,custom_elec_emissions_rate_gCO2e_per_kWh
