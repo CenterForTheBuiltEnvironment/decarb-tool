@@ -1914,6 +1914,7 @@ def build_completeness_summary(data_summary: dict, source_type: str = "measured"
     column_stats = data_summary.get("column_stats", {})
     has_missing_values = data_summary.get("has_missing_values", False)
     total_missing_values = data_summary.get("total_missing_values", 0)
+    has_custom_emissions = data_summary.get("has_custom_emissions", False)
 
     # Format dates
     start_str = start_date.strftime("%Y-%m-%d %H:%M") if start_date else "N/A"
@@ -2006,6 +2007,20 @@ def build_completeness_summary(data_summary: dict, source_type: str = "measured"
             ],
             gap="xs",
         ),
+        dmc.Group(
+            [
+                DashIconify(
+                    icon=("mdi:check-circle" if has_custom_emissions else "mdi:information"),
+                    color="green" if has_custom_emissions else "blue",
+                    width=16,
+                ),
+                dmc.Text(
+                    f"Includes custom emissions rates: {'Yes' if has_custom_emissions else 'No'}",
+                    size="sm",
+                ),
+            ],
+            gap="xs",
+        ),
     ]
 
     # Build column quality section
@@ -2014,6 +2029,8 @@ def build_completeness_summary(data_summary: dict, source_type: str = "measured"
         "heating_W": "Heating Load",
         "cooling_W": "Cooling Load",
     }
+    if has_custom_emissions:
+        column_labels["custom_elec_emissions_rate_gCO2e_per_kWh"] = "Custom Elec Emissions Rate"
 
     column_rows = []
     for col, label in column_labels.items():

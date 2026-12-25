@@ -951,7 +951,8 @@ def parse_custom_load_data(contents, filename, session_id="default"):
             f"Loaded custom data: {load_obj.num_hours} hours, "
             f"has_leap_day={load_obj.has_leap_day}, "
             f"spans_multiple_years={load_obj.spans_multiple_years}, "
-            f"range={load_obj.df.index.min()} to {load_obj.df.index.max()}"
+            f"range={load_obj.df.index.min()} to {load_obj.df.index.max()}, "
+            f"has_custom_emissions={load_obj.has_custom_emissions}"
         )
 
         # Save to session folder
@@ -1040,6 +1041,7 @@ def process_upload(contents, filename, metadata_data, session_data):
                 "column_stats": data_summary.get("column_stats", {}),
                 "has_missing_values": data_summary.get("has_missing_values", False),
                 "total_missing_values": data_summary.get("total_missing_values", 0),
+                "has_custom_emissions": data_summary.get("has_custom_emissions"),
             },
             "load_stats": result.get("load_stats", {}),
             "filename": filename,

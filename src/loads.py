@@ -9,6 +9,7 @@ from utils.logging_config import get_logger
 logger = get_logger(__name__)
 
 STANDARD_COLUMNS = ["t_out_C", "heating_W", "cooling_W"]
+OPTIONAL_COLUMNS = {"emissions_rate": "custom_elec_emissions_rate_gCO2e_per_kWh"}
 
 default_year = 2025  # for data without datetime info
 
@@ -48,6 +49,7 @@ class StandardLoad:
     - timestamp: datetime timestamp in ISO 8601 format (UTC)
     - t_out_C: outdoor air temperature [°C]
     - heating_W, cooling_W: load in Watts
+    - (optional) custom_elec_emissions_rate_gCO2e_per_kWh: custom grid emissions rate [gCO2e/kWh]
     """
 
     def __init__(self, df: pd.DataFrame):
@@ -59,6 +61,11 @@ class StandardLoad:
         missing = [c for c in STANDARD_COLUMNS if c not in df.columns]
         if missing:
             raise ValueError(f"Missing required columns: {missing}")
+        # Check optional columns
+        df_columns = STANDARD_COLUMNS.copy()
+        for col in OPTIONAL_COLUMNS.values():
+            if col in df.columns:
+                df_columns.append(col)
 
         # DATETIME VERSION
         # Timestamp / datetime handling
@@ -73,19 +80,19 @@ class StandardLoad:
             logger.warning(f"Inferred frequency = {freq}, expected hourly")
 
         # Enforce numeric columns, but allow NaNs
-        for col in ["t_out_C", "heating_W", "cooling_W"]:
+        for col in df_columns:
             df[col] = pd.to_numeric(df[col], errors="coerce")
             bad_count = df[col].isnull().sum()
             if bad_count > 0:
                 logger.warning(f"{bad_count} invalid values in column {col}, set to NaN")
 
-        # Reject negative load values — a negative heating or cooling load indicates
+        # Reject negative load and emissions rate values — a negative heating or cooling load indicates
         # a data error (unit mismatch, sign convention issue, etc.)
-        for col in ["heating_W", "cooling_W"]:
+        for col in [c for c in df_columns if c != "t_out_C"]:
             if (df[col].dropna() < 0).any():
                 raise ValueError(
                     f"Column '{col}' contains negative values. "
-                    "Load values must be >= 0. Check for unit errors or sign convention issues."
+                    "Load and emissions rate values must be >= 0. Check for unit errors or sign convention issues."
                 )
 
         return df
@@ -133,6 +140,11 @@ class StandardLoad:
         end = self.df.index.max()
         one_year_later = start + pd.DateOffset(years=1)
         return end >= one_year_later
+
+    @property
+    def has_custom_emissions(self) -> bool:
+        """Check if data includes the optional custom emissions rate column."""
+        return OPTIONAL_COLUMNS["emissions_rate"] in self.df.columns
 
     # --------- Methods ---------
     def limit_to_one_year(self) -> "StandardLoad":
@@ -192,12 +204,15 @@ class StandardLoad:
                 "column_stats": {},
                 "has_missing_values": False,
                 "total_missing_values": 0,
+                "has_custom_emissions": False,
             }
 
         expected = 8784 if self.has_leap_day else 8760
 
         # Check column completeness for required data columns
-        data_columns = ["t_out_C", "heating_W", "cooling_W"]
+        data_columns = STANDARD_COLUMNS.copy()
+        if self.has_custom_emissions:
+            data_columns = [*data_columns, OPTIONAL_COLUMNS["emissions_rate"]]
         column_stats = {}
         total_missing = 0
 
@@ -240,6 +255,7 @@ class StandardLoad:
             "column_stats": column_stats,
             "has_missing_values": total_missing > 0,
             "total_missing_values": total_missing,
+            "has_custom_emissions": self.has_custom_emissions,
         }
 
     def compute_load_stats(self) -> dict:
