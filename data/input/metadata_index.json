@@ -67,7 +67,8 @@
       "Marginal (Cambium, Long-run)",
       "Marginal (Cambium, Short-run)",
       "Average (Cambium)",
-      "Constant (User-provided)"
+      "Constant (User-provided)",
+      "Timeseries (User-provided)"
     ],
     "year": [
       2025,

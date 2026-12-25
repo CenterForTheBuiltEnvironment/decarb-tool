@@ -1237,7 +1237,7 @@ def site_to_source(
             else:
                 raise ValueError("Provide a valid input value for constant grid emissions rate.")
 
-        elif em_scen.elec_emission_source == "Hourly (User-provided)":
+        elif em_scen.elec_emission_source == "Timeseries (User-provided)":
             merged = base.copy()
             merged[Col.ELEC_EMISSIONS_RATE_G_PER_KWH] = merged[
                 Col.CUSTOM_ELEC_EMISSIONS_RATE_G_PER_KWH

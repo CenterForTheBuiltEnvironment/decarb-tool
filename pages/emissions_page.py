@@ -958,14 +958,14 @@ def update_ng_rate_on_emission_type_change(emission_type, unit_mode):
     prevent_initial_call=True,
 )
 def update_emission_inputs_on_source_change(emission_source, grid_scenario, grid_region):
-    """Update emissions inputs when emission source changes to fixed user-provided value."""
+    """Update emissions inputs when emission source changes to user-provided values."""
 
-    # disable average emissions rate input
-    disable_avg = emission_source != "Constant (User-provided)"
+    # disable fixed emissions rate input
+    disable_fixed = emission_source != "Constant (User-provided)"
 
     # blank out cambium-related inputs
-    if not disable_avg:
+    if emission_source in ["Constant (User-provided)", "Timeseries (User-provided)"]:
         grid_scenario = None
         grid_region = None
 
-    return disable_avg, grid_scenario, grid_region
+    return disable_fixed, grid_scenario, grid_region
