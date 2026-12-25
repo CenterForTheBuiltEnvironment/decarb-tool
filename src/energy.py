@@ -1238,11 +1238,14 @@ def site_to_source(
                 raise ValueError("Provide a valid input value for constant grid emissions rate.")
 
         elif em_scen.elec_emission_source == "Timeseries (User-provided)":
-            merged = base.copy()
-            merged[Col.ELEC_EMISSIONS_RATE_G_PER_KWH] = merged[
-                Col.CUSTOM_ELEC_EMISSIONS_RATE_G_PER_KWH
-            ]
-            # what to do with nans?
+            if Col.CUSTOM_ELEC_EMISSIONS_RATE_G_PER_KWH in base.columns:
+                merged = base.copy()
+                merged[Col.ELEC_EMISSIONS_RATE_G_PER_KWH] = merged[
+                    Col.CUSTOM_ELEC_EMISSIONS_RATE_G_PER_KWH
+                ]
+                # what to do with nans?
+            else:
+                raise ValueError("Provide hourly grid emissions rates with custom load data.")
 
         else:
             raise ValueError(f"Invalid elec_emissions_source: {em_scen.elec_emission_source}")
