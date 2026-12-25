@@ -43,6 +43,7 @@ _HOURLY_COLUMN_ORDER = [
     "total_refrig_emissions",
     "total_emissions",
     # grid emission rates
+    "custom_elec_emissions_rate_gCO2e_per_kWh",
     "elec_emissions_rate_gCO2e_per_kWh",
     "lrmer_co2e_c",
     "lrmer_co2e_p",

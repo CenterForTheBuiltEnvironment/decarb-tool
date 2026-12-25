@@ -197,6 +197,7 @@ class Columns(StrEnum):
     AER_LOAD_CO2E = "aer_load_co2e"
     SHORTRUN_WEIGHTING = "shortrun_weighting"
     ELEC_EMISSIONS_RATE_G_PER_KWH = "elec_emissions_rate_gCO2e_per_kWh"
+    CUSTOM_ELEC_EMISSIONS_RATE_G_PER_KWH = "custom_elec_emissions_rate_gCO2e_per_kWh"
 
     # --- Resulting emissions summary ---
     ELEC_EMISSIONS_KG_CO2E = "elec_emissions"

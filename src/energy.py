@@ -1043,6 +1043,7 @@ def _finalize_columns(df: pd.DataFrame, detail: bool) -> list[str]:
         return base
 
     detail_cols = [
+        Col.CUSTOM_ELEC_EMISSIONS_RATE_G_PER_KWH.value,
         Col.HHW_W.value,
         Col.CHW_W.value,
         Col.HR_HHW_W.value,
@@ -1235,6 +1236,13 @@ def site_to_source(
                 merged[Col.ELEC_EMISSIONS_RATE_G_PER_KWH] = float(elec_avg_emission_rate)
             else:
                 raise ValueError("Provide a valid input value for constant grid emissions rate.")
+
+        elif em_scen.elec_emission_source == "Hourly (User-provided)":
+            merged = base.copy()
+            merged[Col.ELEC_EMISSIONS_RATE_G_PER_KWH] = merged[
+                Col.CUSTOM_ELEC_EMISSIONS_RATE_G_PER_KWH
+            ]
+            # what to do with nans?
 
         else:
             raise ValueError(f"Invalid elec_emissions_source: {em_scen.elec_emission_source}")

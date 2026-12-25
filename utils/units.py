@@ -306,6 +306,7 @@ COLUMN_CONFIG = {
     "total_refrig_gwp_kg": ("emissions", "Total Refrigerant GWP"),
     # === Emission Rates (g CO₂e/kWh) ===
     "elec_emissions_rate_gCO2e_per_kWh": ("emissions_rate", "Elec Emissions Rate"),
+    "custom_elec_emissions_rate_gCO2e_per_kWh": ("emissions_rate", "Custom Elec Emissions Rate"),
     "lrmer_co2e_c": ("emissions_rate", "LRMER Combustion"),
     "lrmer_co2e_p": ("emissions_rate", "LRMER Pre-combustion"),
     "srmer_co2e_c": ("emissions_rate", "SRMER Combustion"),
