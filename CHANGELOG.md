@@ -14,6 +14,10 @@ Removed. `scripts/bump_version.py` turns them into a release section.
 
 ## [Unreleased]
 
+### Added
+
+- Functionality and associated inputs and outputs for load shifting with thermal energy storage (TES); allowing an individual loop (HHW or CHW) tank, sizing based on daily load leveling or fixed input, and control for load leveling only or shifting loads during a selected period of hours. Currently only applicable if an equipment scenario includes an AWHP and does not include a WWHP.
+
 ## [0.2.0] - 2026-11-17
 
 ### Added
