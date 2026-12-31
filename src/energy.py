@@ -51,14 +51,14 @@ def _equipment_data_validation(library: EquipmentLibrary, scenario_ids: list[str
                     f"HR WWHP scenario '{scen.eq_scen_id}' has unrecognized performance calculation model: '{scen.hr_wwhp_performance_model}'."
                 )
 
-            if scen.hr_eac_rejection_control not in [
+            if scen.hr_eac_rejection_control and scen.hr_eac_rejection_control not in [
                 "max_heat_rejection",
                 "min_turndown",
             ]:
                 raise ValueError(
                     f"HR WWHP scenario '{scen.eq_scen_id}' has unrecognized balancing heat rejection control model: '{scen.hr_eac_rejection_control}'."
                 )
-            if scen.hr_eac_recovery_control not in [
+            if scen.hr_eac_recovery_control and scen.hr_eac_recovery_control not in [
                 "max_heat_recovery",
                 "min_turndown",
             ]:

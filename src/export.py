@@ -256,6 +256,14 @@ def _sizing_label(mode: str | None) -> str:
     return labels.get(mode, mode or "N/A")
 
 
+def _hr_eac_control_label(mode: str | None) -> str:
+    labels = {
+        "min_turndown": "Min turndown",
+        "max_heat_recovery": "Max heat recovery",
+    }
+    return labels.get(mode, mode or "N/A")
+
+
 def _eq_display(eq_id: str | None, library: EquipmentLibrary) -> str:
     if not eq_id:
         return "None"
@@ -498,6 +506,20 @@ def build_metadata_summary(
                 if scen.hr_wwhp_h_supply_t is not None:
                     lines.append(
                         f"        Supply Temp:   {temp_func(scen.hr_wwhp_h_supply_t):.1f} {temp_unit}"
+                    )
+                if scen.hr_eac_recovery_control is not None:
+                    lines.append(
+                        f"        Balancing source (heat recovery) capacity:   {power_func(scen.hr_eac_recovery_cap_W):.1f} {power_unit}"
+                    )
+                    lines.append(
+                        f"        Balancing source (heat recovery) control:   {_hr_eac_control_label(scen.hr_eac_recovery_control)}"
+                    )
+                if scen.hr_eac_rejection_control is not None:
+                    lines.append(
+                        f"        Balancing sink (heat rejection) capacity:   {power_func(scen.hr_eac_rejection_cap_W):.1f} {power_unit}"
+                    )
+                    lines.append(
+                        f"        Balancing sink (heat rejection) control:   {_hr_eac_control_label(scen.hr_eac_rejection_control)}"
                     )
 
             if scen.awhp:
