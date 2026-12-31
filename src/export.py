@@ -264,6 +264,39 @@ def _hr_eac_control_label(mode: str | None) -> str:
     return labels.get(mode, mode or "N/A")
 
 
+def _tes_loop_label(loop: str | None) -> str:
+    labels = {
+        "heating": "Heating hot water (HHW)",
+        "cooling": "Chilled water (CHW)",
+        "awhp_driver": "AWHP sizing basis",
+    }
+    return labels.get(loop, loop or "N/A")
+
+
+def _tes_sizing_mode_label(mode: str | None, energy_unit: str) -> str:
+    labels = {
+        "load_leveling_factor": "Multiple of daily load leveling size",
+        "fixed_Wh": f"Fixed capacity ({energy_unit})",
+    }
+    return labels.get(mode, mode or "N/A")
+
+
+def _tes_sizing_value(sizing_value: float, sizing_mode: str, energy_func) -> float:
+    if sizing_mode == "fixed_Wh":
+        sizing_value = energy_func(sizing_value)
+
+    return sizing_value
+
+
+def _tes_control_label(mode: str | None) -> str:
+    labels = {
+        "load_leveling": "Load leveling only",
+        "awhp_priority_hrs": "Prioritize AWHP during selected period",
+        "tank_priority_hrs": "Prioritize tank during selected period",
+    }
+    return labels.get(mode, mode or "N/A")
+
+
 def _eq_display(eq_id: str | None, library: EquipmentLibrary) -> str:
     if not eq_id:
         return "None"
@@ -416,6 +449,7 @@ def build_metadata_summary(
     area_func = UNIT_MAP["area"][unit_mode]["func"]
     area_unit = UNIT_MAP["area"][unit_mode]["unit"]
     temp_func = UNIT_MAP["temperature"][unit_mode]["func"]
+    temp_diff_func = UNIT_MAP["temperature_diff"][unit_mode]["func"]
     temp_unit = UNIT_MAP["temperature"][unit_mode]["unit"]
     rate_func = UNIT_MAP["emissions_rate"][unit_mode]["func"]
     rate_unit = UNIT_MAP["emissions_rate"][unit_mode]["unit"]
@@ -492,6 +526,26 @@ def build_metadata_summary(
         for i, scen in enumerate(selected_scenarios, 1):
             lines.append(f"  [{i}] {scen.eq_scen_name}")
 
+            if scen.tes_loop:
+                lines.append("      Thermal Energy Storage (TES):")
+                lines.append(f"        Loop:                   {_tes_loop_label(scen.tes_loop)}")
+                lines.append(
+                    f"        Sizing mode:            {_tes_sizing_mode_label(scen.tes_sizing_mode, energy_unit)}"
+                )
+                lines.append(
+                    f"        Sizing value:           {_tes_sizing_value(scen.tes_sizing_value, scen.tes_sizing_mode, energy_func):.1f}"
+                )
+                lines.append(
+                    f"        Control strategy:       {_tes_control_label(scen.tes_control)}"
+                )
+                lines.append(
+                    f"        Selected peak period:   Hours {scen.tes_peak_period_start} to {scen.tes_peak_period_end}"
+                )
+                if scen.tes_oat_reset_dT is not None:
+                    lines.append(
+                        f"        Min. charge reset temperature range:  {temp_diff_func(scen.tes_oat_reset_dT):.1f} {temp_unit}"
+                    )
+
             if scen.hr_wwhp:
                 lines.append("      Heat Recovery (WWHP):")
                 lines.append(
@@ -509,17 +563,17 @@ def build_metadata_summary(
                     )
                 if scen.hr_eac_recovery_control is not None:
                     lines.append(
-                        f"        Balancing source (heat recovery) capacity:   {power_func(scen.hr_eac_recovery_cap_W):.1f} {power_unit}"
+                        f"        Balancing source (heat recovery) capacity:    {power_func(scen.hr_eac_recovery_cap_W):.1f} {power_unit}"
                     )
                     lines.append(
-                        f"        Balancing source (heat recovery) control:   {_hr_eac_control_label(scen.hr_eac_recovery_control)}"
+                        f"        Balancing source (heat recovery) control:     {_hr_eac_control_label(scen.hr_eac_recovery_control)}"
                     )
                 if scen.hr_eac_rejection_control is not None:
                     lines.append(
-                        f"        Balancing sink (heat rejection) capacity:   {power_func(scen.hr_eac_rejection_cap_W):.1f} {power_unit}"
+                        f"        Balancing sink (heat rejection) capacity:     {power_func(scen.hr_eac_rejection_cap_W):.1f} {power_unit}"
                     )
                     lines.append(
-                        f"        Balancing sink (heat rejection) control:   {_hr_eac_control_label(scen.hr_eac_rejection_control)}"
+                        f"        Balancing sink (heat rejection) control:      {_hr_eac_control_label(scen.hr_eac_rejection_control)}"
                     )
 
             if scen.awhp:
