@@ -741,7 +741,14 @@
     "awhp_sizing_priority": "heating",
     "fuel_switching": false,
     "backup_heating": "res02",
-    "chiller": "xs_chiller_703kW"
+    "chiller": "xs_chiller_703kW",
+    "tes_loop": null,
+    "tes_sizing_mode": null,
+    "tes_sizing_value": 1,
+    "tes_control": null,
+    "tes_oat_reset_dT": null,
+    "tes_peak_period_start": 16,
+    "tes_peak_period_end": 21
    },
    "peak_heating_kW": 2805.01,
    "peak_chiller_kW": 2108.01,
@@ -1116,7 +1123,13 @@
     "awhp_sizing_priority": "heating",
     "fuel_switching": false,
     "backup_heating": "res01",
-    "chiller": "xs_chiller_703kW"
+    "chiller": "xs_chiller_703kW",
+    "tes_sizing_mode": null,
+    "tes_sizing_value": 1,
+    "tes_control": null,
+    "tes_oat_reset_dT": null,
+    "tes_peak_period_start": 16,
+    "tes_peak_period_end": 21
    },
    "peak_heating_kW": 2805.01,
    "peak_chiller_kW": 2108.01,
@@ -1437,7 +1450,13 @@
     "awhp_sizing_priority": "heating",
     "fuel_switching": false,
     "backup_heating": "bo03",
-    "chiller": "xs_chiller_352kW"
+    "chiller": "xs_chiller_352kW",
+    "tes_sizing_mode": null,
+    "tes_sizing_value": 1,
+    "tes_control": null,
+    "tes_oat_reset_dT": null,
+    "tes_peak_period_start": 16,
+    "tes_peak_period_end": 21
    },
    "peak_heating_kW": 2805.01,
    "peak_chiller_kW": 3108.79,
@@ -1815,7 +1834,13 @@
     "awhp_sizing_priority": "heating",
     "fuel_switching": false,
     "backup_heating": "res02",
-    "chiller": "xs_chiller_703kW"
+    "chiller": "xs_chiller_703kW",
+    "tes_sizing_mode": null,
+    "tes_sizing_value": 1,
+    "tes_control": null,
+    "tes_oat_reset_dT": null,
+    "tes_peak_period_start": 16,
+    "tes_peak_period_end": 21
    },
    "peak_heating_kW": null,
    "peak_chiller_kW": 482.7,
@@ -1965,7 +1990,13 @@
     "awhp_sizing_priority": "heating",
     "fuel_switching": false,
     "backup_heating": "res02",
-    "chiller": "xs_chiller_703kW"
+    "chiller": "xs_chiller_703kW",
+    "tes_sizing_mode": null,
+    "tes_sizing_value": 1,
+    "tes_control": null,
+    "tes_oat_reset_dT": null,
+    "tes_peak_period_start": 16,
+    "tes_peak_period_end": 21
    },
    "peak_heating_kW": null,
    "peak_chiller_kW": 482.7,
@@ -2259,7 +2290,13 @@
     "awhp_sizing_priority": "heating",
     "fuel_switching": false,
     "backup_heating": "bo02",
-    "chiller": "xs_chiller_703kW"
+    "chiller": "xs_chiller_703kW",
+    "tes_sizing_mode": null,
+    "tes_sizing_value": 1,
+    "tes_control": null,
+    "tes_oat_reset_dT": null,
+    "tes_peak_period_start": 16,
+    "tes_peak_period_end": 21
    },
    "peak_heating_kW": 325.09,
    "peak_chiller_kW": 278.4,
@@ -2634,7 +2671,13 @@
     "awhp_sizing_priority": "heating",
     "fuel_switching": false,
     "backup_heating": "res02",
-    "chiller": "xs_chiller_703kW"
+    "chiller": "xs_chiller_703kW",
+    "tes_sizing_mode": null,
+    "tes_sizing_value": 1,
+    "tes_control": null,
+    "tes_oat_reset_dT": null,
+    "tes_peak_period_start": 16,
+    "tes_peak_period_end": 21
    },
    "peak_heating_kW": 325.09,
    "peak_chiller_kW": 203.82,

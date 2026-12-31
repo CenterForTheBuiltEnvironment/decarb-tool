@@ -127,11 +127,11 @@ class EquipmentScenario(DotAccessMixin, BaseModel):
     chiller: str | None = None
     tes_loop: Literal["heating", "cooling", "awhp_driver"] | None = None
     tes_sizing_mode: Literal["load_leveling_factor", "fixed_Wh"] | None = None
-    tes_sizing_value: float
+    tes_sizing_value: float | None = None
     tes_control: Literal["load_leveling", "awhp_priority_hrs", "tank_priority_hrs"] | None = None
     tes_oat_reset_dT: float | None = None
-    tes_peak_period_start: int
-    tes_peak_period_end: int
+    tes_peak_period_start: int | None = None
+    tes_peak_period_end: int | None = None
 
 
 class ScenarioGroup(BaseModel):
