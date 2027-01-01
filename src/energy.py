@@ -414,22 +414,30 @@ def _awhp_reference_capacity(
     return cap_ref
 
 
-def update_TES_charge(prev, i, tes_size):
-    # i[0] is hourly load, i[1] is minimum charge
-    # i[2] is current awhp capacity per control logic, i[3] is actual current awhp capacity
+def update_TES_charge(previous_charge: float, i: tuple[float], tes_size: float) -> float:
+    """
+    Calculate the TES charge [W] at the current timestep, given the previous charge, maximum charge,
+    and the following values in the current hour:
+    - i[0]: the loop (HHW or CHW) load
+    - i[1]: the minimum charge, determined by the OAT-based reset
+    - i[2]: the AWHP capacity, constrained by the control strategy
+    - i[3]: the
+    """
     delta = i[2] - i[0]  # available TES delta = HP capacity - hourly load
     if np.isnan(i[0]):
         # if nan load: carry forward previous tank charge
-        charge = prev
+        charge = previous_charge
     else:
-        # each hour: charge = prev. charge + available delta, limited by 0 and max size
-        charge = np.clip(prev + delta, 0, tes_size)
-        rem_load = i[0] + charge - prev
-        # if new charge is less than min. AND rem_load is less than hp cap, add the extra capacity
+        # each hour: charge = previous charge + available delta, limited by 0 and max size
+        charge = np.clip(previous_charge + delta, 0, tes_size)
+        # load remaining after TES is loop load plus charge delta (if delta is -ve, this decreases load & vice versa)
+        rem_load = i[0] + charge - previous_charge
+        # if new charge is less than min. AND rem_load is less than awhp cap, add the extra capacity
         if charge < i[1] and rem_load < i[3]:
             deficit = i[1] - charge
             available_hp = i[3] - rem_load
             charge += min(deficit, available_hp)
+
     return charge
 
 
@@ -531,10 +539,8 @@ def loads_to_site_energy(
         else:
             df[Col.FUEL_SWITCHING.value] = False
 
-        # =========================
-        # Phase 1 - Load shifting with TES (optional)
-        # =========================
         # ---- awhp performance data ----
+        # first step to allow TES operation
         if scen.awhp:
             awhp_h = library.get_equipment(scen.awhp)
             awhp_h_performance_model = scen.awhp_performance_model
@@ -565,6 +571,9 @@ def loads_to_site_energy(
                 awhp_cap_c = _per_unit_cooling_capacity_W(awhp_c, temps, awhp_c_performance)
                 # print(awhp_c_performance)
 
+        # =========================
+        # Phase 1 - Load shifting with TES (optional)
+        # =========================
         tes_loop = scen.tes_loop
         if tes_loop and scen.awhp:
             logger.debug("Phase 1: TES load shifting")
@@ -609,7 +618,7 @@ def loads_to_site_energy(
                 tes_awhp_cap = awhp_cap_c
                 oat_constraint = "max"
 
-            # correct for conditions where if temp is nan, capacity interpolates to nan
+            # correct for conditions where if temp is nan, capacity interpolates to nan - set to zero
             tes_awhp_cap = np.where(np.isnan(tes_awhp_cap), 0, tes_awhp_cap)
 
             # find peak load day (day with largest total load)
@@ -666,7 +675,8 @@ def loads_to_site_energy(
 
                 if abs(df_TES_sums["TES_charging"] + df_TES_sums["TES_discharging"]) > 1:
                     logger.error(
-                        f"Error in TES sizing: peak day charging ({df_TES_sums["TES_charging"]:,.0f} Wh) does not match peak day discharging ({df_TES_sums["TES_discharging"]:,.0f} Wh)"
+                        f"Error in TES sizing: peak day charging ({df_TES_sums["TES_charging"]:,.0f} Wh) "
+                        f"does not match peak day discharging ({df_TES_sums["TES_discharging"]:,.0f} Wh)"
                     )
 
             logger.debug(
@@ -703,7 +713,7 @@ def loads_to_site_energy(
                 )
                 logger.debug(f"TES control priority period: hour {start_hr} to {end_hr}")
 
-            # operating capacity = available capacity, set to 0 where control logic says
+            # operating capacity = available capacity, set to 0 where constrained by control logic
             tes_awhp_cap_op = df[Col.TES_OPERATE_AWHP.value].to_numpy() * tes_awhp_cap_avail
 
             # define OAT-based charge limits
@@ -711,16 +721,21 @@ def loads_to_site_energy(
                 if tes_loop == "heating":
                     oat_lim = [peak_oat, peak_oat + scen.tes_oat_reset_dT]
                     charge_lim = [1, 0]
+                    # from 100% charge at the min. temp on the peak day
+                    # to 0% charge at the min. temp + the provided range
 
                 elif tes_loop == "cooling":
                     oat_lim = [peak_oat - scen.tes_oat_reset_dT, peak_oat]
                     charge_lim = [0, 1]
+                    # from 100% charge at the max. temp on the peak day
+                    # to 0% charge at the max. temp - the provided range
 
-                min_tes_charge = interp_vector(oat_lim, charge_lim, temps) * TES_size
                 logger.debug(
                     f"TES minimum charge reset: {charge_lim[0]*100}% charge at {oat_lim[0]:.1f}°C,"
                     f" {charge_lim[1]*100}% charge at {oat_lim[1]:.1f}°C"
                 )
+
+                min_tes_charge = interp_vector(oat_lim, charge_lim, temps) * TES_size
             else:
                 # if no min charge reset, set to 0
                 min_tes_charge = np.full_like(temps, 0)
@@ -729,10 +744,10 @@ def loads_to_site_energy(
             TES_charge = list(
                 accumulate(
                     zip(
-                        df[tes_sizing_load].to_numpy()[1:],
-                        min_tes_charge[1:],
-                        tes_awhp_cap_op[1:],
-                        tes_awhp_cap_avail[1:],
+                        df[tes_sizing_load].to_numpy()[1:],  # loop (HHW or CHW) load
+                        min_tes_charge[1:],  # minimum charge, determined by the OAT-based reset
+                        tes_awhp_cap_op[1:],  # AWHP capacity, constrained by the control strategy
+                        tes_awhp_cap_avail[1:],  # available AWHP capacity
                         strict=True,
                     ),
                     lambda total, element, tes_size=TES_size: update_TES_charge(
