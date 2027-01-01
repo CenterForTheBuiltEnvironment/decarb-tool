@@ -193,28 +193,44 @@ def test_exhaust_air_coil(library, synthetic_load, recovery_control, rejection_c
     eac_c = df[Col.HR_EAC_C_W.value]
 
     # coil check
-    assert eac_h.sum() > 0 and eac_c.sum() > 0
-    assert eac_h.max() <= 1e5 + 1e-5 and eac_c.max() <= 1e5 + 1e-5
+    assert eac_h.sum() > 0, "Exhaust air coil is not operating in rejection mode"
+    assert eac_c.sum() > 0, "Exhaust air coil is not operating in recovery mode"
+    assert eac_h.max() <= 1e5 + 1e-5, (
+        f"Exhaust air coil is operating over its maximum capacity in rejection mode. "
+        f"Max gap: {eac_h.max() - 1e5:.2f} W"
+    )
+    assert eac_c.max() <= 1e5 + 1e-5, (
+        f"Exhaust air coil is operating over its maximum capacity in recovery mode. "
+        f"Max gap: {eac_c.max() - 1e5:.2f} W"
+    )
 
     # HR WWHP energy balance
     assert np.allclose(
         df[Col.HR_HHW_W.value] + eac_h,
         df[Col.HR_CHW_W.value] + eac_c + df[Col.ELEC_HR_WH.value],
         atol=1.0,
-    )
+    ), "HR WWHP heating and cooling loads are not balanced."
 
     hr_out_h = df[Col.HR_HHW_W.value] + eac_h
     min_cap = min(lib.get_equipment(scen["hr_wwhp"]).performance_heating.capacity_W)
 
     if recovery_control == "min_turndown":
-        assert np.allclose(hr_out_h[eac_c > 1.0], min_cap)
+        assert np.allclose(
+            hr_out_h[eac_c > 1.0], min_cap
+        ), "HR WWHP is operating over its minimum capacity during exhaust air coil recovery mode with min_turndown control."
     else:
-        assert (hr_out_h[eac_c > 1.0] > min_cap).any()
+        assert (
+            hr_out_h[eac_c > 1.0] > min_cap
+        ).any(), "HR WWHP never operates over its minimum capacity during exhaust air coil recovery mode with max_recovery control."
 
     if rejection_control == "min_turndown":
-        assert np.allclose(hr_out_h[eac_h > 1.0], min_cap)
+        assert np.allclose(
+            hr_out_h[eac_h > 1.0], min_cap
+        ), "HR WWHP is operating over its minimum capacity during exhaust air coil rejection mode with min_turndown control."
     else:
-        assert (hr_out_h[eac_h > 1.0] > min_cap).any()
+        assert (
+            hr_out_h[eac_h > 1.0] > min_cap
+        ).any(), "HR WWHP never operates over its minimum capacity during exhaust air coil rejection mode with max_rejection control."
 
 
 # ---------------------------------------------------------------------------
